@@ -1,10 +1,10 @@
 #ifndef LAB_SELECT_H
 #define LAB_SELECT_H
-/* Set to 2 to build the preserved UART/Morse laboratory. */
+/* 2: UART/Morse, 3: bare-metal level, 4: FreeRTOS level. */
 #ifndef LAB_NUMBER
-#define LAB_NUMBER 3
+#define LAB_NUMBER 4
 #endif
-#if LAB_NUMBER != 2 && LAB_NUMBER != 3
+#if LAB_NUMBER != 2 && LAB_NUMBER != 3 && LAB_NUMBER != 4
 #error Unsupported laboratory number
 #endif
 #endif

@@ -3,13 +3,15 @@ import math
 import time
 import tkinter as tk
 from tkinter import ttk
-from .protocol import Frame, LineDecoder, parse_frame
+from .protocol import Frame, LineDecoder, OledFps, parse_frame
 
 
 class LevelWindow:
     def __init__(self, root, link, demo=False):
         self.root, self.link, self.demo = root, link, demo
         self.decoder = LineDecoder()
+        self.oled_rate = OledFps()
+        self.last_oled_stats = 0.0
         self.connected = False
         self.closed = False
         self.failed = False
@@ -19,9 +21,9 @@ class LevelWindow:
         self.ping_sent = time.monotonic()
         self.ping_deadline = self.ping_sent + 3.0
         self.started = self.ping_sent
-        root.title("ЛР 3 · Уровень · SDK-1.1М")
-        root.geometry("790x610")
-        root.minsize(720, 560)
+        root.title("Уровень · SDK-1.1М")
+        root.geometry("790x740")
+        root.minsize(720, 690)
         outer = ttk.Frame(root, padding=20)
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="Электронный уровень", font=("Segoe UI", 21, "bold")).pack(anchor="w")
@@ -34,6 +36,13 @@ class LevelWindow:
         self.axes = [tk.StringVar(value=f"{axis}: —") for axis in "XYZ"]
         for variable in self.axes:
             ttk.Label(row, textvariable=variable, font=("Consolas", 15, "bold"), width=20).pack(side="left", expand=True)
+        self.fps_text = tk.StringVar(value="FPS OLED: ожидание измерения со стенда…")
+        self.fps_label = ttk.Label(outer, textvariable=self.fps_text, font=("Consolas", 15, "bold"),
+                                   wraplength=730)
+        self.fps_label.pack(anchor="w", pady=(0, 4))
+        self.fps_math = tk.StringVar(value="Для расчёта нужны два измерения с платы.")
+        ttk.Label(outer, textvariable=self.fps_math, font=("Consolas", 11),
+                  wraplength=730).pack(anchor="w", pady=(0, 12))
         self.canvas = tk.Canvas(outer, background="#101c2e", highlightthickness=0, height=280)
         self.canvas.pack(fill="both", expand=True)
         self.mode_text = tk.StringVar(value="Режим стенда: —")
@@ -96,6 +105,33 @@ class LevelWindow:
                 self.status.set("Ошибка протокола: " + str(error))
                 return
             self.show_frame(frame, now)
+        elif line.startswith("OLED "):
+            previous = self.oled_rate.previous
+            try:
+                fps = self.oled_rate.update(line)
+            except ValueError as error:
+                self.status.set("Ошибка протокола: " + str(error))
+                return
+            self.last_oled_stats = now
+            self.root.title("ЛР 4 · FreeRTOS · Уровень · SDK-1.1М")
+            if fps is None:
+                self.fps_text.set("FPS OLED: измерение…")
+                self.fps_math.set("Первое измерение получено. Ожидаем следующее…")
+                self.fps_label.configure(foreground="#526174")
+            else:
+                old_ms, old_frames = previous
+                ms, frames = self.oled_rate.previous
+                completed = (frames - old_frames) & 0xFFFFFFFF
+                elapsed = (ms - old_ms) & 0xFFFFFFFF
+                self.fps_math.set(
+                    f"Кадры OLED: {old_frames} → {frames}  ·  ΔN = {completed}\n"
+                    f"Время платы: {old_ms} → {ms} мс  ·  Δt = {elapsed} мс\n"
+                    f"FPS = {completed} × 1000 / {elapsed} = {fps:.1f}"
+                )
+                passed = fps >= 20.0
+                result = "выполнено" if passed else "не выполнено"
+                self.fps_text.set(f"FPS OLED: {fps:.1f}  ·  ≥20: {result}")
+                self.fps_label.configure(foreground="#12734b" if passed else "#b83232")
         elif line.startswith("OK MODE "):
             mode = line[8:]
             if mode == self.pending_mode:
@@ -160,9 +196,17 @@ class LevelWindow:
                 self.status.set("Демонстрация · искусственные данные, стенд не подключён")
                 self.enable(True)
                 self.show_frame(self.demo_frame(now), now)
+                self.fps_text.set("FPS OLED: нет измерения в демонстрации")
+                self.fps_math.set("Расчёт доступен при подключении к стенду.")
             else:
                 for line in self.decoder.feed(self.link.poll()):
                     self.handle(line, now)
+                if self.last_oled_stats and now - self.last_oled_stats > 2.5:
+                    self.oled_rate.reset()
+                    self.last_oled_stats = 0.0
+                    self.fps_text.set("FPS OLED: нет свежего измерения")
+                    self.fps_math.set("Расчёт приостановлен: ожидаем новые данные платы.")
+                    self.fps_label.configure(foreground="#b83232")
                 if self.ping_deadline and now > self.ping_deadline:
                     self.ping_deadline = 0
                     self.connected = False
@@ -185,6 +229,10 @@ class LevelWindow:
             self.status.set("Ошибка соединения или журнала: " + str(error))
             self.connected = False
             self.failed = True
+            self.oled_rate.reset()
+            self.fps_text.set("FPS OLED: нет соединения")
+            self.fps_math.set("Расчёт приостановлен: соединение потеряно.")
+            self.fps_label.configure(foreground="#b83232")
             self.ping_button.configure(state="disabled")
             self.enable(False)
             self.last_frame = None

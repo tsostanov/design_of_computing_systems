@@ -2,6 +2,7 @@
 #define LEVEL_CONFIG_H
 #define LEVEL_SAMPLE_MS 20U
 #define LEVEL_FRAME_MS 100U
+#define LEVEL_RTOS_FRAME_MS 40U /* 25 OLED frames/s; UART stays at 10 frames/s. */
 #define LEVEL_STALE_MS 500U
 #define LEVEL_RETRY_MS 1000U
 #define LEVEL_I2C_TIMEOUT_MS 10U

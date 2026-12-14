@@ -29,6 +29,32 @@ def parse_frame(line: str) -> Frame:
     return Frame(sequence, ms, parts[3], axes, dx, dy, bool(sensor), bool(oled))
 
 
+class OledFps:
+    """Rate of completed OLED frames using the board's millisecond clock."""
+    def __init__(self):
+        self.previous = None
+
+    def reset(self):
+        self.previous = None
+
+    def update(self, line):
+        parts = line.split()
+        if len(parts) != 3 or parts[0] != "OLED":
+            raise ValueError("Invalid OLED message")
+        ms, frames = map(int, parts[1:])
+        if not all(0 <= value <= 0xFFFFFFFF for value in (ms, frames)):
+            raise ValueError("OLED value outside protocol limits")
+        previous, self.previous = self.previous, (ms, frames)
+        if previous is None:
+            return None
+        elapsed = (ms - previous[0]) & 0xFFFFFFFF
+        completed = (frames - previous[1]) & 0xFFFFFFFF
+        # Reject reboot discontinuities; allow the normal 32-bit tick wrap.
+        if not 0 < elapsed <= 10000 or completed > 1000:
+            return None
+        return completed * 1000 / elapsed
+
+
 class LineDecoder:
     """Bound memory even if the peer sends arbitrary data without a newline."""
     def __init__(self, limit=256):

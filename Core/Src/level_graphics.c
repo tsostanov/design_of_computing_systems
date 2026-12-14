@@ -57,6 +57,15 @@ static void Text(uint8_t *p, int x, int y, const char *s)
                 if (glyph[i] & (1U<<bit)) Pixel(p,x+i,y+bit);
     }
 }
+void LevelGraphics_Counter(uint8_t p[LEVEL_SCREEN_BYTES], unsigned counter)
+{
+    char text[3];
+    counter%=100U;
+    text[0]=(char)('0'+counter/10U);
+    text[1]=(char)('0'+counter%10U);
+    text[2]=0;
+    Text(p,112,56,text);
+}
 void LevelGraphics_Render(uint8_t p[LEVEL_SCREEN_BYTES], const LevelFrame *f)
 {
     memset(p,0,LEVEL_SCREEN_BYTES);

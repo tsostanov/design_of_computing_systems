@@ -2,11 +2,30 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from client.protocol import Frame, LineDecoder, parse_frame
+from client.protocol import Frame, LineDecoder, OledFps, parse_frame
 from client.transport import SerialLink
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_oled_fps_uses_board_time_and_completed_frames(self):
+        rate = OledFps()
+        self.assertIsNone(rate.update("OLED 1000 25"))
+        self.assertEqual(rate.update("OLED 2000 50"), 25.0)
+        self.assertEqual(rate.update("OLED 4000 90"), 20.0)
+        self.assertEqual(rate.update("OLED 5000 90"), 0.0)
+        self.assertIsNone(rate.update("OLED 100 2"))  # board reboot
+        self.assertEqual(rate.update("OLED 1100 27"), 25.0)
+        rate.reset()
+        self.assertIsNone(rate.update("OLED 2100 52"))
+
+    def test_oled_fps_wraparound_and_invalid_messages(self):
+        rate = OledFps()
+        rate.update(f"OLED {0xFFFFFFFF-499} {0xFFFFFFFF-9}")
+        self.assertEqual(rate.update("OLED 500 15"), 25.0)
+        for line in ("OLED 1", "OLED -1 0", "OLED 0 -1", "OLED 0 4294967296"):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                rate.update(line)
+
     def test_exact_firmware_data(self):
         self.assertEqual(parse_frame("DATA 0 0 ARROW 1000 0 0 -18 0 1 1"),
                          Frame(0, 0, "ARROW", (1000, 0, 0), -18, 0, True, True))
@@ -129,6 +148,20 @@ class GuiTests(unittest.TestCase):
     def test_sensor_error_does_not_show_stale_values(self):
         self.window.handle("DATA 1 100 HORIZ 0 0 0 0 0 0 1", 1.0)
         self.assertEqual(self.window.axes[0].get(), "X: —")
+
+    def test_oled_fps_is_independent_of_uart_frame_rate(self):
+        self.window.handle("OLED 1000 25", 1.0)
+        self.window.handle("DATA 10 1000 HORIZ 0 0 1000 18 0 1 1", 1.0)
+        self.window.handle("OLED 2000 50", 2.0)
+        self.assertIn("25.0", self.window.fps_text.get())
+        self.assertIn("≥20: выполнено", self.window.fps_text.get())
+        self.assertIn("Кадры OLED: 25 → 50", self.window.fps_math.get())
+        self.assertIn("FPS = 25 × 1000 / 1000 = 25.0", self.window.fps_math.get())
+        self.window.handle("OLED 3000 65", 3.0)
+        self.assertIn("15.0", self.window.fps_text.get())
+        self.assertIn("не выполнено", self.window.fps_text.get())
+        self.assertIn("Кадры OLED: 50 → 65", self.window.fps_math.get())
+        self.assertIn("FPS = 15 × 1000 / 1000 = 15.0", self.window.fps_math.get())
 
 
 if __name__ == "__main__":

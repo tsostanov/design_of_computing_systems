@@ -25,6 +25,7 @@
 #include "app.h"
 #include "lab_select.h"
 #include "level_app.h"
+#include "level_rtos.h"
 
 /* USER CODE END Includes */
 
@@ -87,7 +88,9 @@ int main(void)
 
   MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
-#if LAB_NUMBER == 3
+#if LAB_NUMBER == 4
+  LevelRtos_Start();
+#elif LAB_NUMBER == 3
   LevelApp_Init();
 #else
   App_Init();
@@ -98,7 +101,9 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-#if LAB_NUMBER == 3
+#if LAB_NUMBER == 4
+      /* LevelRtos_Start() runs the scheduler and never returns. */
+#elif LAB_NUMBER == 3
       LevelApp_Update();
 #else
       App_Update();
